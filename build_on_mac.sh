@@ -36,9 +36,11 @@ APP=$(find "$WORK/Payload" -maxdepth 1 -name "*.app" | head -1)
 HELPER="$APP/stockshelper"
 [ -f "$HELPER" ] || { echo "未找到 stockshelper"; exit 1; }
 
-echo "==> [2/7] thin 到 arm64（规避 arm64e ptrauth 注入问题）"
-lipo -thin arm64 "$HELPER" -output "$WORK/stockshelper_arm64"
-cp "$WORK/stockshelper_arm64" "$HELPER"
+echo "==> [2/7] 保留原版 FAT 双架构（arm64 + arm64e），不削架构"
+# 关键修复：之前 lipo -thin arm64 削掉 arm64e slice，在 A12+ 设备上会导致
+# helper 以错误架构运行、注入 SpringBoard 失败 → 触摸服务起不来。
+# insert_dylib 原生支持 FAT，会对每个 slice 分别注入，故保留原样即可。
+lipo -info "$HELPER"
 
 # 关键：helper/stocks 依赖大量私有 entitlements 才能注入 SpringBoard、模拟触摸。
 # 这些权限已从原始 IPA 提取为 helper.entitlements / stocks.entitlements，随脚本一同提供。
@@ -55,25 +57,33 @@ if [ -z "$SDK" ]; then
   echo "未找到 iPhoneOS SDK，请先安装 Xcode：xcode-select --install"
   exit 1
 fi
-clang -target arm64-apple-ios14.0 -isysroot "$SDK" \
-  -arch arm64 -dynamiclib \
-  -o "$WORK/LYRegionTweak.dylib" \
-  LYRegionTweak.m \
+# 编译 arm64 与 arm64e 两个 slice，再合成 FAT，匹配 helper 双架构
+CFLAGS="-isysroot $SDK -dynamiclib LYRegionTweak.m \
   -framework Foundation -framework UIKit -framework CoreGraphics \
-  -install_name @executable_path/LYRegionTweak.dylib \
-  -O2 -fPIC
+  -install_name @executable_path/LYRegionTweak.dylib -O2 -fPIC"
+clang -target arm64-apple-ios14.0 $CFLAGS -arch arm64 \
+  -o "$WORK/LY_arm64.dylib"
+clang -target arm64e-apple-ios14.0 $CFLAGS -arch arm64e \
+  -o "$WORK/LY_arm64e.dylib"
+lipo -create "$WORK/LY_arm64.dylib" "$WORK/LY_arm64e.dylib" \
+  -output "$WORK/LYRegionTweak.dylib"
+lipo -info "$WORK/LYRegionTweak.dylib"
 
 echo "==> [4/7] ldid 签名 dylib"
 ldid -S "$WORK/LYRegionTweak.dylib"
 
-echo "==> [5/7] 注入 dylib 到 stockshelper"
+echo "==> [5/7] 以 weak 方式注入 dylib 到 stockshelper（双保险）"
+# 关键修复：用 LC_LOAD_WEAK_DYLIB 而非 LC_LOAD_DYLIB。
+# 强加载时只要 dylib 因任何原因（签名/架构/library validation）加载失败，
+# helper 进程会在 dyld 阶段直接崩溃 → 触摸服务按钮毫无反应。
+# 弱加载即使 dylib 加载失败，helper 也能照常启动，触摸服务不受影响。
 cp "$WORK/LYRegionTweak.dylib" "$APP/LYRegionTweak.dylib"
 if command -v insert_dylib >/dev/null 2>&1; then
-  insert_dylib --strip-codesig --all-yes \
+  insert_dylib --strip-codesig --all-yes --weak \
     @executable_path/LYRegionTweak.dylib "$HELPER" \
     "$WORK/stockshelper_injected"
 else
-  optool install -c load -p @executable_path/LYRegionTweak.dylib \
+  optool install -c weak -p @executable_path/LYRegionTweak.dylib \
     -t "$HELPER" -o "$WORK/stockshelper_injected"
 fi
 mv "$WORK/stockshelper_injected" "$HELPER"
