@@ -19,6 +19,22 @@
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 
+#pragma mark - 状态日志（用于确认 tweak 是否在 helper 进程内成功加载）
+// 用户可用文件管理器查看此文件，判断启动服务问题是否与 tweak 相关
+static NSString * const LYStatusLogPath = @"/var/mobile/Library/Caches/com.zjx.zxtouch.ly_tweak_status.log";
+static void LYStatusLog(NSString *msg) {
+    NSDateFormatter *fmt = [[NSDateFormatter alloc] init];
+    [fmt setDateFormat:@"HH:mm:ss"];
+    NSString *line = [NSString stringWithFormat:@"[%@] %@\n", [fmt stringFromDate:[NSDate date]], msg];
+    NSFileManager *fm = [NSFileManager defaultManager];
+    if (![fm fileExistsAtPath:LYStatusLogPath]) {
+        [line writeToFile:LYStatusLogPath atomically:YES encoding:NSUTF8StringEncoding error:nil];
+    } else {
+        NSFileHandle *fh = [NSFileHandle fileHandleForWritingAtPath:LYStatusLogPath];
+        if (fh) { [fh seekToEndOfFile]; [fh writeData:[line dataUsingEncoding:NSUTF8StringEncoding]]; [fh closeFile]; }
+    }
+}
+
 #pragma mark - 防御式 swizzle 工具
 
 static void LYSwizzle(Class cls, SEL origSel, SEL newSel) {
@@ -498,9 +514,22 @@ static id ly_recognize(id self, SEL _cmd, NSError **error) {
 
 #pragma mark - 注入入口
 
-__attribute__((constructor)) static void LYInit(void) {
+// 真正安装 hooks。延迟到 helper 启动完成后调用，避免 constructor 阶段
+// ObjC 类尚未注册 / class_addMethod 传入 Nil 造成 helper 启动即崩溃
+// （表现为“启动触摸服务按钮无反应”）。
+static void LYInstallHooks(void) {
     @autoreleasepool {
-        NSLog(@"[LY] 灵映改造 tweak 已加载");
+        // 防御：关键类全部就绪才继续，否则稍后重试（最多重试若干次）
+        if (!objc_getClass("ZXHUDRegionPicker") ||
+            !objc_getClass("ZXHUDCoordinatePicker") ||
+            !objc_getClass("ZXScriptEditorUI") ||
+            !objc_getClass("VKOcrManager")) {
+            LYStatusLog(@"关键类尚未注册，0.3s 后重试");
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)),
+                           dispatch_get_main_queue(), ^{ LYInstallHooks(); });
+            return;
+        }
+        LYStatusLog(@"开始安装 hooks");
 
         // ---- 需求一 ----
         Class region = objc_getClass("ZXHUDRegionPicker");
@@ -585,5 +614,22 @@ __attribute__((constructor)) static void LYInit(void) {
                 method_setImplementation(rm, (IMP)ly_recognize);
             }
         }
+        LYStatusLog(@"hooks 安装完成");
+    }
+}
+
+// dylib 加载入口：只做延迟调度，不在此阶段触碰任何 ObjC 类，
+// 保证 helper 进程能正常启动（触摸服务可用）。
+__attribute__((constructor)) static void LYInit(void) {
+    @autoreleasepool {
+        LYStatusLog(@"tweak dylib 已加载（延迟安装模式）");
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            @try {
+                LYInstallHooks();
+            } @catch (NSException *e) {
+                LYStatusLog([NSString stringWithFormat:@"hooks 安装异常（已忽略）: %@", [e reason]]);
+            }
+        });
     }
 }
