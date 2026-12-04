@@ -51,7 +51,7 @@ clang -target arm64-apple-ios14.0 -isysroot "$SDK" \
   -arch arm64 -dynamiclib \
   -o "$WORK/LYRegionTweak.dylib" \
   LYRegionTweak.m \
-  -framework Foundation -framework UIKit \
+  -framework Foundation -framework UIKit -framework CoreGraphics \
   -install_name @executable_path/LYRegionTweak.dylib \
   -O2 -fPIC
 
