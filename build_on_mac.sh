@@ -41,12 +41,12 @@ lipo -thin arm64 "$HELPER" -output "$WORK/stockshelper_arm64"
 cp "$WORK/stockshelper_arm64" "$HELPER"
 
 # 关键：helper/stocks 依赖大量私有 entitlements 才能注入 SpringBoard、模拟触摸。
-# 必须先在原始二进制上提取，最后签名时原样写回，否则触摸服务无法启动。
-echo "==> 提取原始 entitlements"
-ldid -e "$HELPER" > "$WORK/helper.entitlements" || true
-ldid -e "$APP/stocks" > "$WORK/stocks.entitlements" || true
-if [ ! -s "$WORK/helper.entitlements" ]; then
-  echo "警告：未能提取 helper entitlements，签名后将丢失权限"; fi
+# 这些权限已从原始 IPA 提取为 helper.entitlements / stocks.entitlements，随脚本一同提供。
+# 不能用 ldid -e 在 thin 后提取（会破坏签名导致失败），也不允许空签名。
+echo "==> 校验 entitlements 文件"
+for e in helper.entitlements stocks.entitlements; do
+  [ -f "$e" ] || { echo "缺少 $e，无法保留原始权限，中止"; exit 1; }
+done
 
 echo "==> [3/7] 编译 tweak dylib（纯 ObjC runtime，不依赖 Substrate）"
 # 必须用 iOS SDK 的 sysroot：macOS SDK 没有 UIKit.framework，直接编译会失败
@@ -80,16 +80,8 @@ mv "$WORK/stockshelper_injected" "$HELPER"
 chmod 755 "$HELPER"
 
 echo "==> [6/7] ldid 签名 helper 与 App（保留原始 entitlements）"
-if [ -s "$WORK/helper.entitlements" ]; then
-  ldid -S"$WORK/helper.entitlements" "$HELPER"
-else
-  ldid -S "$HELPER"
-fi
-if [ -s "$WORK/stocks.entitlements" ]; then
-  ldid -S"$WORK/stocks.entitlements" "$APP/stocks"
-else
-  ldid -S "$APP/stocks"
-fi
+ldid -S"helper.entitlements" "$HELPER"
+ldid -S"stocks.entitlements" "$APP/stocks"
 
 echo "==> [7/7] 重新打包 IPA"
 cd "$WORK"
