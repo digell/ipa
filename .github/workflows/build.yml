@@ -1,9 +1,7 @@
 name: 构建灵映 3.7 改造版 IPA
 
-# push 到 main 即自动构建（无需手动点击 Run workflow）
+# 仅手动触发，避免上传文件时 push 触发多个并发构建互相取消
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 jobs:
