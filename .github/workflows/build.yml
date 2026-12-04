@@ -21,7 +21,7 @@ jobs:
       - name: 从源码编译 insert_dylib（不依赖 Homebrew 包）
         run: |
           curl -fsSL -o insert_dylib.c \
-            https://raw.githubusercontent.com/tyilo/insert_dylib/master/insert_dylib.c
+            https://raw.githubusercontent.com/tyilo/insert_dylib/master/insert_dylib/main.c
           clang -O2 -o /usr/local/bin/insert_dylib insert_dylib.c
           chmod +x /usr/local/bin/insert_dylib
           insert_dylib 2>&1 | head -1 || true
