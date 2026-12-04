@@ -55,7 +55,7 @@ static BOOL LYBool(id obj, NSString *getter) {
 #pragma mark - 全局坐标槽（需求三）
 
 // 进程内静态变量即可；helper 内选区与点击编辑器处于同一进程
-static CGPoint kLYLastMatchPoint = CGPointZero;
+static CGPoint kLYLastMatchPoint = {0.0, 0.0};
 static BOOL   kLYHasLastMatchPoint = NO;
 
 static NSString * const LYCoordKey = @"com.zjx.zxtouch.lyLastMatchCoordinate";
