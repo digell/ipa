@@ -1,0 +1,45 @@
+name: 构建灵映 3.7 改造版 IPA
+
+# push 到 main 即自动构建（无需手动点击 Run workflow）
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    # GitHub 免费提供 macOS 云主机，自带 Xcode、iOS SDK 与 ld64
+    runs-on: macos-latest
+
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@v4
+
+      - name: 安装 ldid（fake signature）
+        run: brew install ldid
+
+      - name: 从源码编译 insert_dylib（不依赖 Homebrew 包）
+        run: |
+          curl -fsSL -o insert_dylib.c \
+            https://raw.githubusercontent.com/tyilo/insert_dylib/master/insert_dylib.c
+          clang -O2 -o /usr/local/bin/insert_dylib insert_dylib.c
+          chmod +x /usr/local/bin/insert_dylib
+          insert_dylib 2>&1 | head -1 || true
+
+      - name: 确认 iOS SDK 就绪
+        run: |
+          xcode-select -p
+          xcrun --sdk iphoneos --show-sdk-path
+
+      - name: 编译 tweak 并打包 IPA
+        run: |
+          chmod +x build_on_mac.sh
+          ./build_on_mac.sh "灵映_3.7_TrollStore.ipa"
+
+      - name: 上传成品 IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: lingying-3.7-modified
+          path: 灵映_3.7_改造版.ipa
+          if-no-files-found: error
+          retention-days: 30
