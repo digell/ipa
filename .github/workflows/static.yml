@@ -13,7 +13,7 @@ jobs:
       - name: 安装 ldid 与 Python 依赖
         run: |
           brew install ldid
-          python3 -m pip install -q lief==1.0.0 keystone-engine
+          python3 -m pip install -q --break-system-packages lief==1.0.0 keystone-engine
 
       - name: 编译并静态注入
         run: |
