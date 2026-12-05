@@ -1,0 +1,34 @@
+name: 灵映单变量诊断构建
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@v4
+
+      - name: 安装 ldid
+        run: brew install ldid
+
+      - name: 编译 insert_dylib
+        run: |
+          curl -fsSL -o insert_dylib.c \
+            https://raw.githubusercontent.com/tyilo/insert_dylib/master/insert_dylib/main.c
+          clang -O2 -o /usr/local/bin/insert_dylib insert_dylib.c
+          chmod +x /usr/local/bin/insert_dylib
+
+      - name: 编译诊断包
+        run: |
+          chmod +x build_diag.sh
+          ./build_diag.sh "灵映_3.7_TrollStore.ipa"
+
+      - name: 上传诊断包
+        uses: actions/upload-artifact@v4
+        with:
+          name: lingying-3.7-diag-skip-libval
+          path: 灵映_3.7_诊断_skip.ipa
+          if-no-files-found: error
+          retention-days: 30
