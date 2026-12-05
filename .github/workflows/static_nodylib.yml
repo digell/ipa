@@ -1,0 +1,27 @@
+name: 灵映 3.7 静态补丁验证包（无 dylib）
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@v4
+
+      - name: 安装 ldid
+        run: brew install ldid
+
+      - name: 构建验证包
+        run: |
+          chmod +x build_static_nodylib.sh static_patch.py
+          ./build_static_nodylib.sh "灵映_3.7_TrollStore.ipa"
+
+      - name: 上传验证包
+        uses: actions/upload-artifact@v4
+        with:
+          name: lingying-3.7-static-nodylib
+          path: 灵映_3.7_静态验证_无dylib.ipa
+          if-no-files-found: error
+          retention-days: 30
