@@ -10,10 +10,8 @@ jobs:
       - name: 检出仓库
         uses: actions/checkout@v4
 
-      - name: 安装 ldid 与 Python 依赖
-        run: |
-          brew install ldid
-          python3 -m pip install -q --break-system-packages lief==1.0.0 keystone-engine
+      - name: 安装 ldid
+        run: brew install ldid
 
       - name: 编译并静态注入
         run: |
