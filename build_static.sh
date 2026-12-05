@@ -17,10 +17,8 @@ CFLAGS="-isysroot $SDK -dynamiclib LYRegionTweak.m \
   -framework Foundation -framework UIKit -framework CoreGraphics \
   -install_name @executable_path/LYRegionTweak.dylib -O2 -fPIC"
 
-echo "==> 编译完整 tweak（arm64 + arm64e）"
-clang -target arm64-apple-ios14.0  $CFLAGS -arch arm64  -o "$WORK/LY_arm64.dylib"
-clang -target arm64e-apple-ios14.0 $CFLAGS -arch arm64e -o "$WORK/LY_arm64e.dylib"
-lipo -create "$WORK/LY_arm64.dylib" "$WORK/LY_arm64e.dylib" -output "$WORK/LYRegionTweak.dylib"
+echo "==> 编译完整 tweak（arm64 单架构，与已削薄 helper 一致）"
+clang -target arm64-apple-ios14.0 $CFLAGS -arch arm64 -o "$WORK/LYRegionTweak.dylib"
 ldid -Sdylib.entitlements "$WORK/LYRegionTweak.dylib"
 cp "$WORK/LYRegionTweak.dylib" "$APP/LYRegionTweak.dylib"
 
