@@ -540,8 +540,8 @@ static void LYInstallHooks(void) {
         Class ocr    = objc_getClass("VKOcrManager");
 
         // 每个 hook 单独 @try，任何一个失败都不影响其它 hook
-        #define LYHOOK(CLS, ORIG, HOOK, IMP) do { \
-            @try { LYSafeHook((CLS), @(ORIG), @(HOOK), (IMP)(IMP)); } \
+        #define LYHOOK(CLS, ORIG, HOOK, FUNC) do { \
+            @try { LYSafeHook((CLS), @(ORIG), @(HOOK), (IMP)(FUNC)); } \
             @catch (NSException *e) { LYStatusLog([NSString stringWithFormat:@"hook %@ 失败: %@", ORIG, [e reason]]); } \
         } while (0)
 
