@@ -69,8 +69,12 @@ lipo -create "$WORK/LY_arm64.dylib" "$WORK/LY_arm64e.dylib" \
   -output "$WORK/LYRegionTweak.dylib"
 lipo -info "$WORK/LYRegionTweak.dylib"
 
-echo "==> [4/7] ldid 签名 dylib"
-ldid -S "$WORK/LYRegionTweak.dylib"
+echo "==> [4/7] ldid 签名 dylib —— 必须与 helper 相同的 entitlements"
+# 关键修复：helper 带 platform-application 等特权。若注入的 dylib 用空签名
+# （无 entitlements slot），AMFI 在加载期会因权限不匹配直接拒绝，进程崩溃，
+# weak 加载与 constructor 时机都救不了。因此给 dylib 签上与 helper 完全一致的
+# entitlements，使其签名身份与宿主匹配。
+ldid -S"helper.entitlements" "$WORK/LYRegionTweak.dylib"
 
 echo "==> [5/7] 以 weak 方式注入 dylib 到 stockshelper（双保险）"
 # 关键修复：用 LC_LOAD_WEAK_DYLIB 而非 LC_LOAD_DYLIB。
