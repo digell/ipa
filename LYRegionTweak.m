@@ -18,6 +18,8 @@
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
+#import <pthread.h>
+#import <unistd.h>
 
 #pragma mark - 状态日志（用于确认 tweak 是否在 helper 进程内成功加载）
 // 用户可用文件管理器查看此文件，判断启动服务问题是否与 tweak 相关
@@ -618,18 +620,37 @@ static void LYInstallHooks(void) {
     }
 }
 
-// dylib 加载入口：只做延迟调度，不在此阶段触碰任何 ObjC 类，
-// 保证 helper 进程能正常启动（触摸服务可用）。
-__attribute__((constructor)) static void LYInit(void) {
+// ============================================================================
+// dylib 加载入口 —— 纯 C，零 ObjC / Foundation 调用
+// ----------------------------------------------------------------------------
+// 关键：helper 是通过 posix_spawn 拉起的辅助进程，不是标准 UIApplication 启动流程。
+// dylib 的 constructor 在 dyld 加载期（main 之前）执行，此时若触碰
+// @autoreleasepool / Foundation / ObjC 异常 / libdispatch，都可能因 runtime
+// 尚未就绪而直接崩溃，表现为「触摸服务按钮毫无反应、App 不崩」。
+// weak 加载只救「文件打不开」，救不了「加载成功后 constructor 崩溃」。
+//
+// 因此 constructor 只做一件事：用最底层的 pthread_create 起一个线程。
+// pthread / libSystem 在 dyld 加载期绝对可用。新线程 sleep 1.5 秒后
+// （此时 main 已执行、ObjC runtime 完全就绪）再执行 ObjC hook 安装工作。
+// ============================================================================
+
+static void *LYDeferredInstallThread(void *ctx) {
+    (void)ctx;
+    usleep(1500000);  // 1.5s，等 helper 完全启动、ObjC runtime 就绪
     @autoreleasepool {
-        LYStatusLog(@"tweak dylib 已加载（延迟安装模式）");
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)),
-                       dispatch_get_main_queue(), ^{
-            @try {
-                LYInstallHooks();
-            } @catch (NSException *e) {
-                LYStatusLog([NSString stringWithFormat:@"hooks 安装异常（已忽略）: %@", [e reason]]);
-            }
-        });
+        LYStatusLog(@"tweak dylib 已加载（pthread 延迟安装）");
+        @try {
+            LYInstallHooks();
+        } @catch (NSException *e) {
+            LYStatusLog([NSString stringWithFormat:@"hooks 安装异常（已忽略）: %@", [e reason]]);
+        }
     }
+    return NULL;
+}
+
+__attribute__((constructor)) static void LYInit(void) {
+    // 仅调用 libSystem 的纯 C API（pthread_create），不触碰任何 ObjC / Foundation / libdispatch
+    pthread_t tid;
+    pthread_create(&tid, NULL, LYDeferredInstallThread, NULL);
+    pthread_detach(tid);
 }
