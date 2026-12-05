@@ -19,7 +19,9 @@ CFLAGS="-isysroot $SDK -dynamiclib LYRegionTweak.m \
 
 echo "==> 编译完整 tweak（arm64 单架构，与已削薄 helper 一致）"
 clang -target arm64-apple-ios14.0 $CFLAGS -arch arm64 -o "$WORK/LYRegionTweak.dylib"
-ldid -Sdylib.entitlements "$WORK/LYRegionTweak.dylib"
+# dylib 必须用空权限签名：携带 platform-application / application-identifier
+# 会被 AMFI 判定为伪造平台二进制，直接在 dlopen 阶段终止 helper 进程
+ldid -Sdylib_empty.entitlements "$WORK/LYRegionTweak.dylib"
 cp "$WORK/LYRegionTweak.dylib" "$APP/LYRegionTweak.dylib"
 
 echo "==> helper 削为 arm64 单切片并静态 patch main -> dlopen"
