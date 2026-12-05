@@ -39,22 +39,24 @@ static void LYStatusLog(NSString *msg) {
 
 #pragma mark - 防御式 swizzle 工具
 
-static void LYSwizzle(Class cls, SEL origSel, SEL newSel) {
+// 安全 hook：type encoding 一律取自原方法，绝不手写。
+// 之前手写的 "B@:CG" / "v@:Cqd" 含非法字符、结构体编码错误，
+// runtime 构造方法签名时会崩溃 —— 这是 helper 一加载 dylib 就起不来的根因。
+static void LYSafeHook(Class cls, NSString *origName, NSString *hookName, IMP newImp) {
     if (!cls) return;
+    SEL origSel = NSSelectorFromString(origName);
+    SEL hookSel = NSSelectorFromString(hookName);
     Method orig = class_getInstanceMethod(cls, origSel);
-    Method newM = class_getInstanceMethod(cls, newSel);
-    if (!orig || !newM) return;
-    if (class_addMethod(cls, origSel,
-                        method_getImplementation(newM),
-                        method_getTypeEncoding(newM))) {
-        // origSel 来自父类：本地已加入我们的实现，
-        // 把 newSel 换成父类原实现，保证 hook 里调用 ly_xxx 命中原逻辑而非递归自身
-        class_replaceMethod(cls, newSel,
-                            method_getImplementation(orig),
-                            method_getTypeEncoding(orig));
-    } else {
-        method_exchangeImplementations(orig, newM);
-    }
+    if (!orig) return;
+    const char *types = method_getTypeEncoding(orig);
+    if (!types || types[0] == '\0') return;
+    BOOL added = class_addMethod(cls, hookSel, newImp, types);
+    Method hookM = class_getInstanceMethod(cls, hookSel);
+    if (!hookM) return;
+    if (!added) method_setImplementation(hookM, newImp);
+    // 防止重试时重复 exchange
+    if (method_getImplementation(orig) == newImp) return;
+    method_exchangeImplementations(orig, hookM);
 }
 
 // 判断对象中某个 BOOL ivar 的当前值（按方法名取值，避免直接访问 ivar 偏移）
@@ -532,89 +534,52 @@ static void LYInstallHooks(void) {
             return;
         }
         LYStatusLog(@"开始安装 hooks");
+        Class region = objc_getClass("ZXHUDRegionPicker");
+        Class coord  = objc_getClass("ZXHUDCoordinatePicker");
+        Class editor = objc_getClass("ZXScriptEditorUI");
+        Class ocr    = objc_getClass("VKOcrManager");
+
+        // 每个 hook 单独 @try，任何一个失败都不影响其它 hook
+        #define LYHOOK(CLS, ORIG, HOOK, IMP) do { \
+            @try { LYSafeHook((CLS), @(ORIG), @(HOOK), (IMP)(IMP)); } \
+            @catch (NSException *e) { LYStatusLog([NSString stringWithFormat:@"hook %@ 失败: %@", ORIG, [e reason]]); } \
+        } while (0)
 
         // ---- 需求一 ----
-        Class region = objc_getClass("ZXHUDRegionPicker");
-        class_addMethod(region, NSSelectorFromString(@"ly_canBeginPinchAtRootPoint:inRootView:"),
-                        (IMP)ly_canBeginPinchAtRootPoint, "B@:CG");
-        LYSwizzle(region,
-                  NSSelectorFromString(@"canBeginPinchAtRootPoint:inRootView:"),
-                  NSSelectorFromString(@"ly_canBeginPinchAtRootPoint:inRootView:"));
-
-        class_addMethod(region, NSSelectorFromString(@"ly_pinchWithScale:"),
-                        (IMP)ly_pinchWithScale, "v@:d");
-        LYSwizzle(region, NSSelectorFromString(@"pinchWithScale:"),
-                  NSSelectorFromString(@"ly_pinchWithScale:"));
-
-        class_addMethod(region, NSSelectorFromString(@"ly_hudPinchWithScale:"),
-                        (IMP)ly_hudPinchWithScale, "v@:d");
-        LYSwizzle(region, NSSelectorFromString(@"hudPinchWithScale:"),
-                  NSSelectorFromString(@"ly_hudPinchWithScale:"));
-
-        class_addMethod(region, NSSelectorFromString(@"ly_aspectLockEnabled"),
-                        (IMP)ly_aspectLockEnabled, "B@:");
-        LYSwizzle(region, NSSelectorFromString(@"aspectLockEnabled"),
-                  NSSelectorFromString(@"ly_aspectLockEnabled"));
-
-        class_addMethod(region, NSSelectorFromString(@"ly_applyAspectLock:edge:referenceRatio:"),
-                        (IMP)ly_applyAspectLock, "v@:Cqd");
-        LYSwizzle(region, NSSelectorFromString(@"applyAspectLock:edge:referenceRatio:"),
-                  NSSelectorFromString(@"ly_applyAspectLock:edge:referenceRatio:"));
+        LYHOOK(region, "canBeginPinchAtRootPoint:inRootView:", "ly_canBeginPinchAtRootPoint:inRootView:", ly_canBeginPinchAtRootPoint);
+        LYHOOK(region, "pinchWithScale:",                     "ly_pinchWithScale:",                     ly_pinchWithScale);
+        LYHOOK(region, "hudPinchWithScale:",                  "ly_hudPinchWithScale:",                  ly_hudPinchWithScale);
+        LYHOOK(region, "aspectLockEnabled",                   "ly_aspectLockEnabled",                   ly_aspectLockEnabled);
+        LYHOOK(region, "applyAspectLock:edge:referenceRatio:","ly_applyAspectLock:edge:referenceRatio:",ly_applyAspectLock);
 
         // ---- 需求二 ----
-        class_addMethod(region, NSSelectorFromString(@"ly_actionHasMatchCenterSuccessTap:"),
-                        (IMP)ly_actionHasMatchCenterSuccessTap, "B@:@");
-        LYSwizzle(region, NSSelectorFromString(@"actionHasMatchCenterSuccessTap:"),
-                  NSSelectorFromString(@"ly_actionHasMatchCenterSuccessTap:"));
-
-        class_addMethod(region, NSSelectorFromString(@"ly_modeSupportsSuccessTap"),
-                        (IMP)ly_modeSupportsSuccessTap, "B@:");
-        LYSwizzle(region, NSSelectorFromString(@"modeSupportsSuccessTap"),
-                  NSSelectorFromString(@"ly_modeSupportsSuccessTap"));
-
-        class_addMethod(region, NSSelectorFromString(@"ly_updateSuccessTapButton"),
-                        (IMP)ly_updateSuccessTapButton, "v@:");
-        LYSwizzle(region, NSSelectorFromString(@"updateSuccessTapButton"),
-                  NSSelectorFromString(@"ly_updateSuccessTapButton"));
-
-        class_addMethod(region, NSSelectorFromString(@"ly_performButton:"),
-                        (IMP)ly_performButton, "v@:@");
-        LYSwizzle(region, NSSelectorFromString(@"performButton:"),
-                  NSSelectorFromString(@"ly_performButton:"));
-
-        class_addMethod(region, NSSelectorFromString(@"ly_applySemanticFieldsToAction:"),
-                        (IMP)ly_applySemanticFieldsToAction, "v@:@");
-        LYSwizzle(region, NSSelectorFromString(@"applySemanticFieldsToAction:"),
-                  NSSelectorFromString(@"ly_applySemanticFieldsToAction:"));
+        LYHOOK(region, "actionHasMatchCenterSuccessTap:",     "ly_actionHasMatchCenterSuccessTap:",     ly_actionHasMatchCenterSuccessTap);
+        LYHOOK(region, "modeSupportsSuccessTap",              "ly_modeSupportsSuccessTap",              ly_modeSupportsSuccessTap);
+        LYHOOK(region, "updateSuccessTapButton",              "ly_updateSuccessTapButton",              ly_updateSuccessTapButton);
+        LYHOOK(region, "performButton:",                      "ly_performButton:",                      ly_performButton);
+        LYHOOK(region, "applySemanticFieldsToAction:",        "ly_applySemanticFieldsToAction:",        ly_applySemanticFieldsToAction);
 
         // ---- 需求三 ----
-        class_addMethod(region, NSSelectorFromString(@"ly_confirmSelection"),
-                        (IMP)ly_confirmSelection, "v@:");
-        LYSwizzle(region, NSSelectorFromString(@"confirmSelection"),
-                  NSSelectorFromString(@"ly_confirmSelection"));
-
-        Class coord = objc_getClass("ZXHUDCoordinatePicker");
-        class_addMethod(coord, NSSelectorFromString(@"ly_buildAction"),
-                        (IMP)ly_buildAction, "v@:");
-        LYSwizzle(coord, NSSelectorFromString(@"buildAction"),
-                  NSSelectorFromString(@"ly_buildAction"));
+        LYHOOK(region, "confirmSelection",                    "ly_confirmSelection",                    ly_confirmSelection);
+        LYHOOK(coord,  "buildAction",                         "ly_buildAction",                         ly_buildAction);
 
         // ---- 需求四 ----
-        Class editor = objc_getClass("ZXScriptEditorUI");
-        class_addMethod(editor, NSSelectorFromString(@"ly_moveSelectedActionByOffset:"),
-                        (IMP)ly_moveSelectedActionByOffset, "v@:q");
-        LYSwizzle(editor, NSSelectorFromString(@"moveSelectedActionByOffset:"),
-                  NSSelectorFromString(@"ly_moveSelectedActionByOffset:"));
+        LYHOOK(editor, "moveSelectedActionByOffset:",         "ly_moveSelectedActionByOffset:",         ly_moveSelectedActionByOffset);
+
+        #undef LYHOOK
 
         // ---- 需求五：OCR 结果捕获 ----
-        Class ocr = objc_getClass("VKOcrManager");
-        if (ocr) {
-            SEL recognizeSel = NSSelectorFromString(@"recognize:");
-            Method rm = class_getInstanceMethod(ocr, recognizeSel);
-            if (rm) {
-                LYOriginalRecognize = (LYRecognizeIMP)method_getImplementation(rm);
-                method_setImplementation(rm, (IMP)ly_recognize);
+        @try {
+            if (ocr) {
+                SEL recognizeSel = NSSelectorFromString(@"recognize:");
+                Method rm = class_getInstanceMethod(ocr, recognizeSel);
+                if (rm) {
+                    LYOriginalRecognize = (LYRecognizeIMP)method_getImplementation(rm);
+                    method_setImplementation(rm, (IMP)ly_recognize);
+                }
             }
+        } @catch (NSException *e) {
+            LYStatusLog([NSString stringWithFormat:@"OCR hook 失败: %@", [e reason]]);
         }
         LYStatusLog(@"hooks 安装完成");
     }
