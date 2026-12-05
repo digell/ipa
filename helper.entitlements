@@ -6,6 +6,8 @@
 	<string>com.apple.stocka.helper</string>
 	<key>platform-application</key>
 	<true/>
+	<key>com.apple.private.skip-library-validation</key>
+	<true/>
 	<key>file-read-data</key>
 	<true/>
 	<key>com.apple.private.security.no-container</key>
