@@ -1,0 +1,29 @@
+name: 灵映 3.7 静态注入版构建
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@v4
+
+      - name: 安装 ldid 与 Python 依赖
+        run: |
+          brew install ldid
+          python3 -m pip install -q lief==1.0.0 keystone-engine
+
+      - name: 编译并静态注入
+        run: |
+          chmod +x build_static.sh
+          ./build_static.sh "灵映_3.7_TrollStore.ipa"
+
+      - name: 上传成品
+        uses: actions/upload-artifact@v4
+        with:
+          name: lingying-3.7-static-inject
+          path: 灵映_3.7_静态注入版.ipa
+          if-no-files-found: error
+          retention-days: 30
