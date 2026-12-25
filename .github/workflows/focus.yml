@@ -1,0 +1,51 @@
+name: 灵映3.7 聚焦版云编译
+
+# 只需要手动触发，或 push cloud_focus/ 相关文件时自动触发
+on:
+  push:
+    paths:
+      - 'cloud_focus/**'
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    permissions:
+      contents: write
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@v4
+
+      - name: 安装 ldid（只用于给新 dylib 空签，不碰 helper）
+        run: brew install ldid || true
+
+      - name: 编译 dylib + 注入 helper + 打包 IPA
+        run: |
+          chmod +x cloud_focus/build_focus.sh
+          bash cloud_focus/build_focus.sh
+
+      - name: 回传成品到仓库 out/
+        run: |
+          mkdir -p out
+          cp -f "灵映_3.7_聚焦版_单击长按.ipa" out/lingying_focus_3.7.ipa
+          sha256sum out/lingying_focus_3.7.ipa | awk '{print $1}' > out/lingying_focus_3.7.sha256
+          SIZE=$(stat -f%z out/lingying_focus_3.7.ipa)
+          printf '{"status":"ok","run":"%s","commit":"%s","size":%s}\n' "${{ github.run_id }}" "${{ github.sha }}" "$SIZE" > out/focus_status.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add out
+          git commit -m "focus build output (run ${{ github.run_id }})" || echo "nothing to commit"
+          for i in 1 2 3; do
+            git push origin HEAD:main && break
+            sleep 3
+            git fetch origin main
+            git rebase origin/main || true
+          done
+
+      - name: 上传 Artifact（备用）
+        uses: actions/upload-artifact@v4
+        with:
+          name: lingying-focus-ipa
+          path: 灵映_3.7_聚焦版_单击长按.ipa
+          if-no-files-found: error
+          retention-days: 30
