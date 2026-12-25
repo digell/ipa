@@ -16,6 +16,17 @@ jobs:
       - name: 检出仓库
         uses: actions/checkout@v4
 
+      - name: 还原源码（base64+gzip）
+        run: |
+          python3 - <<'PY'
+          import base64, gzip, pathlib
+          for n in ["LYFocusTweak.m", "inject_focus.py", "build_focus.sh"]:
+              src = pathlib.Path("cloud_focus/%s.b64" % n)
+              dst = pathlib.Path("cloud_focus") / n
+              dst.write_bytes(gzip.decompress(base64.b64decode(src.read_text().strip())))
+              print("restored", dst, dst.stat().st_size)
+          PY
+
       - name: 安装 ldid（只用于给新 dylib 空签，不碰 helper）
         run: brew install ldid || true
 
